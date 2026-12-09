@@ -56,7 +56,7 @@ export function composeTracks(options: ComposeTracksOptions): ComposedTrack[] {
     tracks.push({ instrument: "bass", notes, channel: CHANNELS.bass, programNumber: style.programNumbers.bass });
   }
   if (included.has("drums")) {
-    const notes = generateDrumArrangement(options.chords, { density: style.drumDensity });
+    const notes = generateDrumArrangement(options.chords, { density: style.drumDensity, sections: options.songSections });
     tracks.push({ instrument: "drums", notes, channel: CHANNELS.drums });
   }
   if (included.has("guitar")) {
