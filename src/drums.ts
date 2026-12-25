@@ -131,16 +131,22 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
 }
 
 /**
- * Assigns each bar index a repetition-based role - "chorus" for bars in the
- * most-repeated section, "intro" for a first section that never repeats - or
- * no entry at all for every other bar (normal density, unaffected).
+ * Assigns each bar index a repetition-based role - "intro" for the song's
+ * first section (always, by position), "chorus" for the most-repeated
+ * section among the rest - or no entry at all for every other bar (normal
+ * density, unaffected). The first section is always "intro" rather than
+ * "chorus" even if its own label happens to repeat the most (e.g. an A/B/A/A
+ * structure): "chorus" is chosen only among labels other than the first
+ * section's, so the two roles never collide on the same section.
  */
 function classifySectionRoles(sections: SongSection[]): Map<number, "intro" | "chorus"> {
   const roles = new Map<number, "intro" | "chorus">();
-  if (sections.length === 0) return roles;
+  if (sections.length < 2) return roles;
 
+  const firstSection = sections[0];
   const occurrenceCounts = new Map<string, number>();
   for (const section of sections) {
+    if (section === firstSection) continue;
     occurrenceCounts.set(section.label, (occurrenceCounts.get(section.label) ?? 0) + 1);
   }
 
@@ -153,16 +159,8 @@ function classifySectionRoles(sections: SongSection[]): Map<number, "intro" | "c
     }
   }
 
-  const firstSection = sections[0];
-  const firstSectionNeverRepeats = occurrenceCounts.get(firstSection.label) === 1;
-
   for (const section of sections) {
-    const role =
-      mostRepeatedLabel !== undefined && section.label === mostRepeatedLabel
-        ? "chorus"
-        : section === firstSection && firstSectionNeverRepeats
-          ? "intro"
-          : undefined;
+    const role = section === firstSection ? "intro" : section.label === mostRepeatedLabel ? "chorus" : undefined;
     if (role === undefined) continue;
 
     for (let barIndex = section.startBarIndex; barIndex < section.startBarIndex + section.barCount; barIndex++) {
