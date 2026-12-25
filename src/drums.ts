@@ -141,7 +141,7 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
  */
 function classifySectionRoles(sections: SongSection[]): Map<number, "intro" | "chorus"> {
   const roles = new Map<number, "intro" | "chorus">();
-  if (sections.length < 2) return roles;
+  if (sections.length === 0) return roles;
 
   const firstSection = sections[0];
   const occurrenceCounts = new Map<string, number>();
