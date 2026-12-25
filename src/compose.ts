@@ -44,6 +44,18 @@ export function composeTracks(options: ComposeTracksOptions): ComposedTrack[] {
 
   const tracks: ComposedTrack[] = [{ instrument: "melody", notes: options.melody, channel: 0 }];
 
+  // Generated whenever bass is included (even if drums isn't a requested track) so the bass
+  // arranger can sync its root hits to the drums' actual kick onsets instead of assuming they
+  // always fall on beats 1 and 3 - see generateBassArrangement's `drumNotes` option.
+  const drumNotes =
+    included.has("drums") || included.has("bass")
+      ? generateDrumArrangement(options.chords, {
+          density: style.drumDensity,
+          sections: options.songSections,
+          melody: options.melody,
+        })
+      : undefined;
+
   if (included.has("piano")) {
     const notes = generatePianoArrangement(options.chords, {
       pattern: style.pianoPattern,
@@ -52,16 +64,11 @@ export function composeTracks(options: ComposeTracksOptions): ComposedTrack[] {
     tracks.push({ instrument: "piano", notes, channel: CHANNELS.piano, programNumber: style.programNumbers.piano });
   }
   if (included.has("bass")) {
-    const notes = generateBassArrangement(options.chords);
+    const notes = generateBassArrangement(options.chords, { drumNotes });
     tracks.push({ instrument: "bass", notes, channel: CHANNELS.bass, programNumber: style.programNumbers.bass });
   }
   if (included.has("drums")) {
-    const notes = generateDrumArrangement(options.chords, {
-      density: style.drumDensity,
-      sections: options.songSections,
-      melody: options.melody,
-    });
-    tracks.push({ instrument: "drums", notes, channel: CHANNELS.drums });
+    tracks.push({ instrument: "drums", notes: drumNotes!, channel: CHANNELS.drums });
   }
   if (included.has("guitar")) {
     const notes = generateGuitarArrangement(options.chords, { pattern: style.guitarPattern });
