@@ -65,9 +65,10 @@ export function generateBassArrangement(chords: ChordEvent[], options: BassArran
 function kickAnchorOffsets(drumNotes: NoteEvent[] | undefined, chord: ChordEvent): number[] | undefined {
   if (!drumNotes) return undefined;
 
+  const barEnd = chord.startBeat + chord.durationBeats;
   const approachOffset = (chord.durationBeats / 4) * 3;
   const offsets = drumNotes
-    .filter((drumNote) => drumNote.pitch === KICK_PITCH && drumNote.startBeat >= chord.startBeat)
+    .filter((drumNote) => drumNote.pitch === KICK_PITCH && drumNote.startBeat >= chord.startBeat && drumNote.startBeat < barEnd)
     .map((drumNote) => drumNote.startBeat - chord.startBeat)
     .filter((offset) => offset < approachOffset);
 
