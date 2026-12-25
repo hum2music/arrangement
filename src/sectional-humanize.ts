@@ -1,5 +1,5 @@
 import type { NoteEvent, SongSection } from "@hum2music/core";
-import { deriveSectionalHumanizeAmount, humanizeMelody } from "@hum2music/expression";
+import { deriveSectionalHumanizeAmount, humanizeDrumTrack, humanizeMelody } from "@hum2music/expression";
 
 const BEATS_PER_BAR = 4;
 
@@ -8,6 +8,23 @@ export interface SectionalHumanizeOptions {
   seed: number;
   bpm: number;
   instrument: string;
+}
+
+/**
+ * Drums get computeDrumHumanization's per-hit timing/velocity/swing model
+ * (via humanizeDrumTrack) instead of humanizeMelody's generic pipeline -
+ * articulation/dynamic-arc/vibrato don't apply to a short percussion hit.
+ */
+function humanizeTrack(notes: NoteEvent[], options: SectionalHumanizeOptions & { humanizeAmount: number }): NoteEvent[] {
+  if (options.instrument === "drums") {
+    return humanizeDrumTrack(notes, { humanizeAmount: options.humanizeAmount, seed: options.seed });
+  }
+  return humanizeMelody(notes, {
+    seed: options.seed,
+    humanizeAmount: options.humanizeAmount,
+    bpm: options.bpm,
+    instrument: options.instrument,
+  });
 }
 
 /**
@@ -26,12 +43,7 @@ export function applySectionalHumanization(
 ): NoteEvent[] {
   if (options.baseAmount <= 0) return notes;
   if (sections.length === 0) {
-    return humanizeMelody(notes, {
-      seed: options.seed,
-      humanizeAmount: options.baseAmount,
-      bpm: options.bpm,
-      instrument: options.instrument,
-    });
+    return humanizeTrack(notes, { ...options, humanizeAmount: options.baseAmount });
   }
 
   const notesByBar = new Map<number, NoteEvent[]>();
@@ -45,14 +57,7 @@ export function applySectionalHumanization(
   const result: NoteEvent[] = [];
   for (const [barIndex, barNotes] of notesByBar) {
     const amount = deriveSectionalHumanizeAmount(options.baseAmount, sections, barIndex);
-    result.push(
-      ...humanizeMelody(barNotes, {
-        seed: options.seed,
-        humanizeAmount: amount,
-        bpm: options.bpm,
-        instrument: options.instrument,
-      }),
-    );
+    result.push(...humanizeTrack(barNotes, { ...options, humanizeAmount: amount }));
   }
 
   return result;
