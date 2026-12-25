@@ -23,6 +23,15 @@ const VELOCITY = { kick: 85, snare: 80, hihat: 55 };
 const FILL_HITS_PER_BEAT = 4;
 const FILL_VELOCITIES = [60, 72, 84, 96];
 
+// A "normal"-density bar's hi-hat follows the melody's note density in
+// that bar instead of always subdividing into eighths (PRD §10.3's "hi-hat
+// density increase/decrease per melody rhythm density"): a bar the melody
+// moves through sparsely (few onsets, e.g. mostly held/long notes) gets
+// quarter-note hi-hat instead, so the drums don't sound busier than what
+// they're accompanying. Proposed threshold, unvalidated against real
+// recordings like the other arrangement constants in this file.
+const MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD = 4;
+
 export interface DrumArrangementOptions {
   /** "sparse" drops to a half-time feel (kick on 1 only, snare on 3 only, quarter-note hi-hat) for e.g. a ballad. */
   density?: "normal" | "sparse";
@@ -31,6 +40,13 @@ export interface DrumArrangementOptions {
    * each section gets a snare-roll fill on its last beat instead of the usual pattern there.
    */
   sections?: SongSection[];
+  /**
+   * The melody being accompanied. When given, a "normal"-density bar whose
+   * melody note count is at or below MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD
+   * gets quarter-note hi-hat instead of eighth-note. Omitted entirely:
+   * every "normal" bar keeps the original always-eighth-note behavior.
+   */
+  melody?: NoteEvent[];
 }
 
 /**
@@ -67,8 +83,16 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
     notes.push(hit(KICK_PITCH, chord.startBeat + quarter * 2, VELOCITY.kick));
     notes.push(hit(SNARE_PITCH, chord.startBeat + quarter, VELOCITY.snare));
 
-    for (let eighthIndex = 0; eighthIndex < 6; eighthIndex++) {
-      notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + eighthIndex * eighth, VELOCITY.hihat));
+    const useEighthHihat = !options.melody || melodyNoteCountInBar(options.melody, chord) > MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD;
+
+    if (useEighthHihat) {
+      for (let eighthIndex = 0; eighthIndex < 6; eighthIndex++) {
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + eighthIndex * eighth, VELOCITY.hihat));
+      }
+    } else {
+      for (let quarterIndex = 0; quarterIndex < 3; quarterIndex++) {
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarterIndex * quarter, VELOCITY.hihat));
+      }
     }
 
     if (isFillBar) {
@@ -76,11 +100,19 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
     } else {
       notes.push(hit(SNARE_PITCH, chord.startBeat + quarter * 3, VELOCITY.snare));
       notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3, VELOCITY.hihat));
-      notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3 + eighth, VELOCITY.hihat));
+      if (useEighthHihat) {
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3 + eighth, VELOCITY.hihat));
+      }
     }
   });
 
   return notes;
+}
+
+/** How many melody notes have their onset within this bar (the chord's beat span). */
+function melodyNoteCountInBar(melody: NoteEvent[], chord: ChordEvent): number {
+  const barEnd = chord.startBeat + chord.durationBeats;
+  return melody.filter((note) => note.startBeat >= chord.startBeat && note.startBeat < barEnd).length;
 }
 
 /** The last bar index of every section, i.e. the bar right before each phrase boundary. */
