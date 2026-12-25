@@ -55,18 +55,23 @@ export function generateBassArrangement(chords: ChordEvent[], options: BassArran
 
 /**
  * The kick drum's onset beats within this bar, relative to the bar's start
- * (e.g. [0, 2] for a normal-density bar's beats 1 and 3). Returns undefined
- * when no drum track was given, so the caller can fall back to the default
- * beats-1-and-3 assumption.
+ * and deduplicated (e.g. [0, 2] for a normal-density bar's beats 1 and 3).
+ * Excludes any kick at or after the beat-4 approach note's own slot, since
+ * that slot is always a chromatic approach tone, never a kick-synced root -
+ * a kick landing there would otherwise produce two overlapping bass notes.
+ * Returns undefined when no drum track was given, so the caller can fall
+ * back to the default beats-1-and-3 assumption.
  */
 function kickAnchorOffsets(drumNotes: NoteEvent[] | undefined, chord: ChordEvent): number[] | undefined {
   if (!drumNotes) return undefined;
 
-  const barEnd = chord.startBeat + chord.durationBeats;
-  return drumNotes
-    .filter((drumNote) => drumNote.pitch === KICK_PITCH && drumNote.startBeat >= chord.startBeat && drumNote.startBeat < barEnd)
+  const approachOffset = (chord.durationBeats / 4) * 3;
+  const offsets = drumNotes
+    .filter((drumNote) => drumNote.pitch === KICK_PITCH && drumNote.startBeat >= chord.startBeat)
     .map((drumNote) => drumNote.startBeat - chord.startBeat)
-    .sort((a, b) => a - b);
+    .filter((offset) => offset < approachOffset);
+
+  return [...new Set(offsets)].sort((a, b) => a - b);
 }
 
 function lowestPitchInOctave(pitchClass: number): number {
