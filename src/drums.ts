@@ -32,12 +32,25 @@ const FILL_VELOCITIES = [60, 72, 84, 96];
 // recordings like the other arrangement constants in this file.
 const MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD = 4;
 
+// `SongSection.label` is only a repetition label (A/B/C...), not a real
+// intro/verse/chorus classification - detecting those from audio/lyrics is
+// out of scope for a rule-based system (see song-structure.ts). As a
+// defensible stand-in, the section that repeats most often is treated as
+// chorus-like (denser/louder) and a first section that never repeats is
+// treated as intro-like (sparser/quieter); every other section stays at the
+// normal density. This only applies to "normal" density bars - "sparse" is
+// already a deliberately minimal feel and isn't thinned out further.
+const SECTION_ROLE_VELOCITY_DELTA = { chorus: 8, intro: -10 } as const;
+const MAX_VELOCITY = 127;
+
 export interface DrumArrangementOptions {
   /** "sparse" drops to a half-time feel (kick on 1 only, snare on 3 only, quarter-note hi-hat) for e.g. a ballad. */
   density?: "normal" | "sparse";
   /**
    * Song structure (same bar indexing as `chords`, one chord per bar). When given, the last bar of
-   * each section gets a snare-roll fill on its last beat instead of the usual pattern there.
+   * each section gets a snare-roll fill on its last beat instead of the usual pattern there, and
+   * "normal"-density bars get a chorus-like/intro-like density nudge based on the section's
+   * repetition role (see SECTION_ROLE_VELOCITY_DELTA above).
    */
   sections?: SongSection[];
   /**
@@ -57,7 +70,9 @@ export interface DrumArrangementOptions {
  */
 export function generateDrumArrangement(chords: ChordEvent[], options: DrumArrangementOptions = {}): NoteEvent[] {
   const density = options.density ?? "normal";
-  const fillBarIndices = sectionEndBarIndices(options.sections ?? []);
+  const sections = options.sections ?? [];
+  const fillBarIndices = sectionEndBarIndices(sections);
+  const sectionRoles = classifySectionRoles(sections);
   const notes: NoteEvent[] = [];
 
   chords.forEach((chord, barIndex) => {
@@ -79,34 +94,97 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
       return;
     }
 
-    notes.push(hit(KICK_PITCH, chord.startBeat, VELOCITY.kick));
-    notes.push(hit(KICK_PITCH, chord.startBeat + quarter * 2, VELOCITY.kick));
-    notes.push(hit(SNARE_PITCH, chord.startBeat + quarter, VELOCITY.snare));
+    const role = sectionRoles.get(barIndex);
+    const velocity = scaleVelocityForRole(role);
 
-    const useEighthHihat = !options.melody || melodyNoteCountInBar(options.melody, chord) > MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD;
+    notes.push(hit(KICK_PITCH, chord.startBeat, velocity.kick));
+    if (role !== "intro") {
+      notes.push(hit(KICK_PITCH, chord.startBeat + quarter * 2, velocity.kick));
+    }
+    notes.push(hit(SNARE_PITCH, chord.startBeat + quarter, velocity.snare));
+
+    const useEighthHihat =
+      role === "chorus" || (role !== "intro" && (!options.melody || melodyNoteCountInBar(options.melody, chord) > MELODY_DENSITY_EIGHTH_HIHAT_THRESHOLD));
 
     if (useEighthHihat) {
       for (let eighthIndex = 0; eighthIndex < 6; eighthIndex++) {
-        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + eighthIndex * eighth, VELOCITY.hihat));
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + eighthIndex * eighth, velocity.hihat));
       }
     } else {
       for (let quarterIndex = 0; quarterIndex < 3; quarterIndex++) {
-        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarterIndex * quarter, VELOCITY.hihat));
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarterIndex * quarter, velocity.hihat));
       }
     }
 
     if (isFillBar) {
       pushFill(notes, chord.startBeat + quarter * 3, quarter);
     } else {
-      notes.push(hit(SNARE_PITCH, chord.startBeat + quarter * 3, VELOCITY.snare));
-      notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3, VELOCITY.hihat));
+      notes.push(hit(SNARE_PITCH, chord.startBeat + quarter * 3, velocity.snare));
+      notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3, velocity.hihat));
       if (useEighthHihat) {
-        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3 + eighth, VELOCITY.hihat));
+        notes.push(hit(CLOSED_HIHAT_PITCH, chord.startBeat + quarter * 3 + eighth, velocity.hihat));
       }
     }
   });
 
   return notes;
+}
+
+/**
+ * Assigns each bar index a repetition-based role - "chorus" for bars in the
+ * most-repeated section, "intro" for a first section that never repeats - or
+ * no entry at all for every other bar (normal density, unaffected).
+ */
+function classifySectionRoles(sections: SongSection[]): Map<number, "intro" | "chorus"> {
+  const roles = new Map<number, "intro" | "chorus">();
+  if (sections.length === 0) return roles;
+
+  const occurrenceCounts = new Map<string, number>();
+  for (const section of sections) {
+    occurrenceCounts.set(section.label, (occurrenceCounts.get(section.label) ?? 0) + 1);
+  }
+
+  let mostRepeatedLabel: string | undefined;
+  let mostRepeatedCount = 1;
+  for (const [label, count] of occurrenceCounts) {
+    if (count > mostRepeatedCount) {
+      mostRepeatedCount = count;
+      mostRepeatedLabel = label;
+    }
+  }
+
+  const firstSection = sections[0];
+  const firstSectionNeverRepeats = occurrenceCounts.get(firstSection.label) === 1;
+
+  for (const section of sections) {
+    const role =
+      mostRepeatedLabel !== undefined && section.label === mostRepeatedLabel
+        ? "chorus"
+        : section === firstSection && firstSectionNeverRepeats
+          ? "intro"
+          : undefined;
+    if (role === undefined) continue;
+
+    for (let barIndex = section.startBarIndex; barIndex < section.startBarIndex + section.barCount; barIndex++) {
+      roles.set(barIndex, role);
+    }
+  }
+
+  return roles;
+}
+
+function scaleVelocityForRole(role: "intro" | "chorus" | undefined): { kick: number; snare: number; hihat: number } {
+  const delta = role === undefined ? 0 : SECTION_ROLE_VELOCITY_DELTA[role];
+  if (delta === 0) return VELOCITY;
+  return {
+    kick: clampVelocity(VELOCITY.kick + delta),
+    snare: clampVelocity(VELOCITY.snare + delta),
+    hihat: clampVelocity(VELOCITY.hihat + delta),
+  };
+}
+
+function clampVelocity(velocity: number): number {
+  return Math.max(0, Math.min(MAX_VELOCITY, velocity));
 }
 
 /** How many melody notes have their onset within this bar (the chord's beat span). */
