@@ -99,7 +99,10 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
   const fillBarIndices = sectionEndBarIndices(sections);
   const sectionRoles = classifySectionRoles(sections);
   const notes: NoteEvent[] = [];
-  let previousNormalHihatPattern: "eighth" | "quarter" | undefined;
+  // Tracks the hi-hat pattern actually played in the immediately preceding bar - including
+  // chorus/intro bars, whose pattern is forced rather than scored - so a "normal" bar's
+  // repetition penalty reflects what the listener just heard, not just the last scored bar.
+  let previousHihatPattern: "eighth" | "quarter" | undefined;
 
   chords.forEach((chord, barIndex) => {
     const quarter = chord.durationBeats / 4;
@@ -135,9 +138,9 @@ export function generateDrumArrangement(chords: ChordEvent[], options: DrumArran
     } else if (role === "intro") {
       hihatPattern = "quarter";
     } else {
-      hihatPattern = chooseHihatPattern(options.melody, chord, previousNormalHihatPattern);
-      previousNormalHihatPattern = hihatPattern;
+      hihatPattern = chooseHihatPattern(options.melody, chord, previousHihatPattern);
     }
+    previousHihatPattern = hihatPattern;
     const useEighthHihat = hihatPattern === "eighth";
 
     if (useEighthHihat) {
